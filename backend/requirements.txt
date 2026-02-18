@@ -1,0 +1,37 @@
+# Django Core
+Django==5.1
+djangorestframework==3.16.1
+django-filter==24.3
+gunicorn==23.0.0
+
+# Database
+dj-database-url==3.1.0
+psycopg2-binary==2.9.11
+
+# Environment & Configuration
+django-environ==0.12.0
+python-dotenv==1.0.0
+
+# CORS
+django-cors-headers==4.8.0
+
+# Static Files
+whitenoise==6.11.0
+
+# AWS S3 (for media files)
+django-storages==1.14.6
+boto3==1.40.58
+botocore==1.40.58
+
+# Image and Data Processing
+matplotlib==3.10.6
+numpy>=1.24.0
+Pillow>=10.0.0
+reportlab==4.4.0
+
+# Google AI
+google-generativeai==0.8.5
+
+# Other dependencies
+asgiref==3.8.1
+sqlparse==0.5.1

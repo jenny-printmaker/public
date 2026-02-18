@@ -1,0 +1,42 @@
+services:
+  # データベース (PostgreSQL)
+  
+  #db:
+  #  image: postgres:13
+  #  volumes:
+  #    - postgres_data:/var/lib/postgresql/data/
+  #  environment:
+  #    - POSTGRES_USER=postgres
+  #    - POSTGRES_DB=printmaker_db
+  #    - POSTGRES_PASSWORD=postgres
+
+  # バックエンド (Django)
+  backend:
+    build: ./backend
+    command: python manage.py runserver 0.0.0.0:8000
+    volumes:
+      - ./backend:/app
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    #depends_on:
+    #  - db
+
+  # フロントエンド (Vue.js + Vite)
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+    environment:
+      - VITE_API_BASE_URL=http://backend:8000
+
+volumes:
+  postgres_data:

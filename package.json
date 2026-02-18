@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "@unhead/vue": "^2.1.2",
+    "pinia": "^3.0.3"
+  }
+}

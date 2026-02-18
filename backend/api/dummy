@@ -1,0 +1,1081 @@
+from django.shortcuts import render
+from django.http import JsonResponse, HttpResponseBadRequest, FileResponse
+from rest_framework import viewsets
+from .models import Question, School, Grade, Unit
+from .serializers import QuestionSerializer, SchoolSerializer, GradeSerializer, UnitSerializer
+
+# Create your views here.
+class SchoolViewSet(viewsets.ModelViewSet):
+    queryset = School.objects.all()
+    serializer_class = SchoolSerializer
+
+class GradeViewSet(viewsets.ModelViewSet):
+    queryset = Grade.objects.all()
+    serializer_class = GradeSerializer
+
+class UnitViewSet(viewsets.ModelViewSet):
+    queryset = Unit.objects.all()
+    serializer_class = UnitSerializer
+    filterset_fields = ['school']
+
+class QuestionViewSet(viewsets.ModelViewSet):
+    queryset = Question.objects.all()
+    serializer_class = QuestionSerializer
+    filterset_fields = ['school', 'grade', 'units']
+
+# 必要になったときにインポートする（遅延インポート）
+# これにより、Djangoの起動時にエラーが発生することを防ぐ
+IMPORTS_AVAILABLE = False
+IMPORT_ERROR = None
+
+import matplotlib
+matplotlib.use('Agg')  # GUI不要のバックエンドを指定
+import matplotlib.pyplot as plt
+from matplotlib import font_manager
+import numpy as np
+import random as rd
+import io
+import os
+import base64
+from PIL import Image
+import json
+import textwrap
+import re
+from django.views.decorators.csrf import csrf_exempt
+import google.generativeai as genai
+IMPORTS_AVAILABLE = True
+from reportlab.pdfgen import canvas
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfbase import pdfmetrics
+from reportlab.lib.utils import ImageReader
+from rest_framework.decorators import api_view
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+FONTS_DIR = os.path.join(BASE_DIR, 'fonts')
+IMAGES_DIR = os.path.join(BASE_DIR, 'images')
+#GEN_SHIN_GOTHIC_MEDIUM_TTF = os.path.join(FONTS_DIR, 'ZenKakuGothicNew-Regular.ttf')
+NOTOSANSJP_BOLD_TTF = os.path.join(FONTS_DIR, 'NotoSansJP-SemiBold.ttf')
+NOTOSERIFJP_REGULAR_TTF = os.path.join(FONTS_DIR, 'NotoSerifJP-Regular.ttf')
+AREF_MEDIUM_TTF = os.path.join(FONTS_DIR, 'ArefRuqaaInk-Regular.ttf')
+HANDOUT_TITLE_IMAGE = os.path.join(IMAGES_DIR, 'handout_title.png')
+
+# Matplotlibで日本語フォントを利用できるように登録
+DEFAULT_MPL_FONT = 'DejaVu Sans'
+NOTOSERIFJP_FONT_NAME = 'DejaVu Serif'
+if os.path.exists(NOTOSANSJP_BOLD_TTF):
+    try:
+        font_manager.fontManager.addfont(NOTOSANSJP_BOLD_TTF)
+        DEFAULT_MPL_FONT = font_manager.FontProperties(fname=NOTOSANSJP_BOLD_TTF).get_name()
+    except Exception:
+        DEFAULT_MPL_FONT = 'DejaVu Sans'
+
+# NotoSerifJPを登録
+if os.path.exists(NOTOSERIFJP_REGULAR_TTF):
+    try:
+        font_manager.fontManager.addfont(NOTOSERIFJP_REGULAR_TTF)
+        NOTOSERIFJP_FONT_NAME = font_manager.FontProperties(fname=NOTOSERIFJP_REGULAR_TTF).get_name()
+    except Exception:
+        NOTOSERIFJP_FONT_NAME = 'DejaVu Serif'
+
+# 全体で利用するフォント設定
+plt.rcParams['font.family'] = DEFAULT_MPL_FONT
+plt.rcParams['mathtext.fontset'] = 'cm'
+plt.rcParams['text.usetex'] = False
+
+
+hiragana= 'あいうえおかきくけこがぎぐげごさしすせそざじずぜぞたちつてとだぢづでどなにぬねのはひふへほばびぶべぼぱぴぷぺぽまみむめもやゆよらりるれろわゐゑをん'
+
+
+@api_view(['POST'])
+def aiprint(request):
+
+
+
+
+
+    if request.method == 'POST':
+        # インポートが失敗している場合、エラーメッセージを返す
+        if not IMPORTS_AVAILABLE:
+            return JsonResponse({
+                'error': f'Required packages not available: {IMPORT_ERROR}'
+            }, status=500)
+        
+        try:
+            num_of_q = request.query_params.get('num_of_q')
+            title = request.query_params.get('title')
+            
+            # パラメータの検証
+            if not num_of_q:
+                return JsonResponse({
+                    'error': 'Missing required parameter: num_of_q'
+                }, status=400)
+            if not title:
+                return JsonResponse({
+                    'error': 'Missing required parameter: title'
+                }, status=400)
+            
+            image = request.data.get('image')
+            if not image:
+                return JsonResponse({
+                    'error': 'Missing required parameter: image'
+                }, status=400)
+            
+            # 図形
+            buffer = io.BytesIO()
+            # --- LaTeXを使わず、matplotlibのmathtextで描画 ---
+            plt.rcParams['text.usetex'] = False
+            plt.rcParams['font.family'] = DEFAULT_MPL_FONT
+            plt.rcParams['mathtext.fontset'] = 'cm'
+
+            # Create the PDF object, using the buffer as its "file."
+            p = canvas.Canvas(buffer)
+
+            pdfmetrics.registerFont(TTFont('NotoSansJP-Bold', NOTOSANSJP_BOLD_TTF))
+            pdfmetrics.registerFont(TTFont('Aref', AREF_MEDIUM_TTF))
+            font_size = 14
+            p.setFont('NotoSansJP-Bold', font_size)
+
+
+            genai.configure(api_key=os.getenv("GEMINI_API_KEY"))
+
+            print(image)
+
+            img = Image.open(image)
+            # 画像データをバイトストリームに変換し、Base64エンコード
+            # Gemini APIに渡す形式によっては、リサイズやフォーマット変換が必要な場合もあります
+            buffered = io.BytesIO()
+            img.save(buffered, format="PNG") # PNG形式で保存
+            img_str = base64.b64encode(buffered.getvalue()).decode('utf-8')
+            
+            aikotoba = "ガギグゲゴ"
+
+            # Gemini APIに渡すプロンプトを作成
+            prompt_text = (
+                 "画像の問題について、数値を変えた類題を、各小問ごとに"+str(num_of_q)+"題考えてください。その際、\n"
+                 "問題文（通し番号と日本語の部分を除く）をTeX形式の文字列で（例：'$y=x+1$'のように$をつける）出力し、\n"
+                 "問題の答え（通し番号を除く）をTeX形式の文字列で（例：'$3$'のように$をつける）出力してください。\n"
+                 "ただし、分数は\dfrac{分子}{分母}のようにしてください。\n"
+                 "それぞれの問題の答えは、他のどの問題の答えとも被らないようにしてください。\n"
+                 "結果はJSON形式で、questionという名前で問題文のリストを、answerという名前で答えのリストを、全体でリストが1つずつになるようまとめて作成してください。"
+                 "ただし、・出力に日本語や英語などテキストは含めない・「```json」「```」のような不要な文字は外す、を徹底して出力して下さい。"
+             )
+
+            # Geminiモデルのインスタンス化
+            # 画像を扱う場合は 'gemini-pro-vision' モデルを使用します
+            model = genai.GenerativeModel('gemini-2.5-pro')
+
+            # 画像とテキストを一緒に渡す
+            # Base64エンコードされた画像を直接渡す方法
+            # または、PIL Imageオブジェクトを直接渡すことも可能（APIのバージョンと実装による）
+            image_parts = [
+                 {
+                     "mime_type": image.content_type,
+                     "data": base64.b64decode(img_str) # base64デコードして渡す
+                 }
+            ]
+
+            # Gemini APIへのリクエスト
+            response = model.generate_content([prompt_text, image_parts[0]])
+
+            # 応答のパース
+            # Geminiの応答はtext属性に格納されています
+            print(fr"{response.text}")
+            response_text = response.text
+            cleaned_text = response_text.replace('```json', '').replace('```', '').strip()
+            gemini_data = json.loads(cleaned_text)
+            
+            # ここでresponse_textをJSONとしてパースする処理を追加
+            # 例: json.loads(response_text)
+            # ただし、Geminiの応答が常に綺麗なJSON形式とは限らないため、
+            # エラーハンドリングや正規表現での抽出が必要になる場合があります。            
+            #                 # 'answer' キーを使ってリストを取得
+            questions = gemini_data.get('question') 
+            answers = gemini_data.get('answer')
+            
+
+            def jap_tex(text):
+                #日本語を含む文字列をCJK環境で包む
+                #return fr'\begin{{CJK*}}{{UTF8}}{{ipxm}}{text}\end{{CJK*}}'
+                return text
+
+            q_num_lis = []
+            for i in range(len(questions)):#問題数ぶんの数列
+                q_num_lis.append(i)
+            rd.shuffle(q_num_lis)#シャッフルして前からあいことばの文字数分取り出す
+            q_num_ai = q_num_lis[:len(aikotoba)]#何番目の問題に割り振られたか
+
+            k = 0 #そのページで何番目か
+            # --- 設定値（定数化して調整しやすくします） ---
+
+
+            for i in range(len(questions)):
+                # --- 1. ページヘッダーの描画 (10問ごとの改ページ処理) ---
+                if i % 10 == 0:
+                    if i != 0:
+                        p.showPage()
+                    
+                    # ヘッダー画像 (上から24px, 左から24px, 548x65)
+                    if os.path.exists(HANDOUT_TITLE_IMAGE):
+                        p.drawImage(HANDOUT_TITLE_IMAGE, 24, A4_HEIGHT - 24 - 65, width=548, height=65, mask='auto')
+
+                    # タイトル (上から61px, 左から45px, 16px) ※画像より後に描画
+                    p.setFont('NotoSansJP-Bold', 16)
+                    p.setFillColor('black')
+                    p.drawString(63, A4_HEIGHT - 61, title)
+                    
+                    k = 0 # ページ内位置をリセット
+
+                # --- 2. 問題文画像の生成 (Matplotlibを使用) ---
+                image_buffer = io.BytesIO()
+                # figsizeは表示サイズに合わせて調整 (4:1程度が扱いやすいです)
+                fig, ax = plt.subplots(figsize=(4, 1)) 
+                ax.axis("off")
+                
+                # mathtextの設定を確実に適用（NotoSerifJPを使用）
+                plt.rcParams['text.usetex'] = False
+                plt.rcParams['font.family'] = NOTOSERIFJP_FONT_NAME
+                plt.rcParams['mathtext.fontset'] = 'cm'
+
+                # 数式を含むテキストの処理
+                # 問題文の先頭の改行や空白を削除
+                question_text_cleaned = questions[i].lstrip()
+                question_number = f"({i+1}) "
+                question_text_content = question_number + question_text_cleaned
+                jap_question_text = jap_tex(question_text_content)
+                
+                # 日本語が含まれているかチェック（ひらがな、カタカナ、漢字）
+                has_japanese = bool(re.search(r'[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FAF]', questions[i]))
+                
+                # テキストを改行する（TeXの数式を壊さないように注意）
+                max_width = 20  # 1行の最大文字数（調整可能）
+                
+                # テキストを改行（$...$の数式は壊さないように処理）
+                # まず、数式部分を一時的に置き換えて保護
+                math_placeholders = {}
+                # 問題番号を保護（改行処理で問題番号の後に改行が入らないようにする）
+                question_number_placeholder = "__QNUM__"
+                protected_text = jap_question_text.replace(question_number, question_number_placeholder, 1)
+                math_counter = 0
+                
+                # LaTeX環境（\begin{...}...\end{...}）を保護
+                def replace_latex_env(match):
+                    nonlocal math_counter
+                    placeholder = f"__LATEX_ENV_{math_counter}__"
+                    math_placeholders[placeholder] = match.group(0)
+                    math_counter += 1
+                    return placeholder
+                
+                # \begin{cases}...\end{cases}をmatplotlibで表示可能な形式に変換
+                def convert_cases_to_matplotlib(cases_text):
+                    """\begin{cases}...\end{cases}をmatplotlibのmathtext形式に変換"""
+                    # \begin{cases}と\end{cases}を除去
+                    content = cases_text.replace(r'\begin{cases}', '').replace(r'\end{cases}', '').strip()
+                    # \\で区切られた式を取得
+                    equations = [eq.strip() for eq in content.split(r'\\') if eq.strip()]
+                    # matplotlibのmathtext形式に変換: 中かっこ付きで表示
+                    if equations:
+                        # 各式を$...$で囲む（既に$で囲まれている場合はそのまま）
+                        formatted_eqs = []
+                        for eq in equations:
+                            if not eq.startswith('$'):
+                                eq = '$' + eq + '$'
+                            formatted_eqs.append(eq)
+                        # 中かっこのマーカーを追加（開始の中かっこのみ、2行にまたがって表示）
+                        # 最初の行に中かっこのマーカーを追加
+                        result_lines = ['__BRACE_START__\n']  # 中かっこの開始マーカー
+                        result_lines.extend(formatted_eqs)
+                        # 終了の中かっこは表示しない
+                        return '\n'.join(result_lines)
+                    return cases_text
+                
+                # \begin{...}...\end{...}のパターンを保護（ネスト対応）
+                def protect_latex_environments(text):
+                    nonlocal math_counter, math_placeholders
+                    result = text
+                    pos = 0
+                    while True:
+                        begin_match = re.search(r'\\begin\{[^}]+\}', result[pos:])
+                        if not begin_match:
+                            break
+                        begin_start = pos + begin_match.start()
+                        env_name = begin_match.group(0)[7:-1]  # \begin{...}から環境名を抽出
+                        # 対応する\endを見つける
+                        end_pattern = rf'\\end\{{{re.escape(env_name)}\}}'
+                        end_match = re.search(end_pattern, result[begin_start + len(begin_match.group(0)):])
+                        if not end_match:
+                            break
+                        end_start = begin_start + len(begin_match.group(0)) + end_match.start()
+                        end_end = end_start + len(end_match.group(0))
+                        # 環境全体を保護
+                        env_text = result[begin_start:end_end]
+                        # cases環境の場合はmatplotlib形式に変換
+                        if env_name == 'cases':
+                            converted_text = convert_cases_to_matplotlib(env_text)
+                            placeholder = f"__LATEX_ENV_{math_counter}__"
+                            math_placeholders[placeholder] = converted_text
+                        else:
+                            placeholder = f"__LATEX_ENV_{math_counter}__"
+                            math_placeholders[placeholder] = env_text
+                        result = result[:begin_start] + placeholder + result[end_end:]
+                        math_counter += 1
+                        pos = begin_start + len(placeholder)
+                    return result
+                
+                # LaTeX環境を保護
+                protected_text = protect_latex_environments(protected_text)
+                # デバッグ: 保護後のプレースホルダーを確認
+                if math_placeholders:
+                    print(f"Debug: Protected LaTeX environments: {list(math_placeholders.keys())}")
+                
+                # $...$の数式を一時的に置き換え
+                # ただし、$...$の中にLaTeX環境（\beginやプレースホルダー）が含まれている場合は、$を外して通常のテキストとして保護
+                def replace_math_with_latex_check(match):
+                    nonlocal math_counter, math_placeholders
+                    math_content = match.group(0)
+                    content_without_dollar = math_content[1:-1]  # $を外す
+                    # $...$の中に\beginまたはLaTeX環境のプレースホルダーが含まれている場合
+                    if '\\begin' in math_content or '__LATEX_ENV_' in math_content:
+                        # プレースホルダーを元のLaTeX環境に戻す（長いプレースホルダーから先に）
+                        restored_content = content_without_dollar
+                        sorted_ph = sorted(math_placeholders.items(), key=lambda x: len(x[0]), reverse=True)
+                        for ph, orig_text in sorted_ph:
+                            if ph in restored_content:
+                                restored_content = restored_content.replace(ph, orig_text)
+                        # $を外した内容を通常のテキストとして保護（mathtextとして解釈されないように）
+                        placeholder = f"__TEXT_{math_counter}__"
+                        math_placeholders[placeholder] = restored_content
+                        math_counter += 1
+                        return placeholder
+                    else:
+                        # 通常の数式として保護
+                        placeholder = f"__MATH_{math_counter}__"
+                        math_placeholders[placeholder] = math_content
+                        math_counter += 1
+                        return placeholder
+                
+                protected_text = re.sub(r'\$[^$]+\$', replace_math_with_latex_check, protected_text)
+                
+                # __BRACE_START__マーカーを保護（改行処理で壊されないように）
+                brace_marker_placeholder = "__BRACE_MARKER__"
+                protected_text = protected_text.replace('__BRACE_START__', brace_marker_placeholder)
+                
+                # textwrapで改行（数式部分は保護されている）
+                wrapped_text = textwrap.fill(protected_text, width=max_width, break_long_words=False)
+                wrapped_lines = wrapped_text.split('\n')
+                
+                # __BRACE_MARKER__を__BRACE_START__に戻す
+                for line_idx, line in enumerate(wrapped_lines):
+                    if brace_marker_placeholder in line:
+                        wrapped_lines[line_idx] = line.replace(brace_marker_placeholder, '__BRACE_START__')
+                
+                # 数式のプレースホルダーを元に戻す
+                # 長いプレースホルダーから先に置換する（短いプレースホルダーが長いプレースホルダーの一部として誤って置換されるのを防ぐ）
+                sorted_placeholders = sorted(math_placeholders.items(), key=lambda x: len(x[0]), reverse=True)
+                for line_idx, line in enumerate(wrapped_lines):
+                    # 各プレースホルダーを順番に置換
+                    for placeholder, math_expr in sorted_placeholders:
+                        if placeholder in line:
+                            line = line.replace(placeholder, math_expr)
+                    # 問題番号のプレースホルダーを元に戻す
+                    if question_number_placeholder in line:
+                        line = line.replace(question_number_placeholder, question_number, 1)
+                    wrapped_lines[line_idx] = line
+                
+                # 問題番号の後の改行を削除（最初の行が問題番号のみ、または問題番号+空白のみの場合は、次の行と結合）
+                if wrapped_lines:
+                    first_line = wrapped_lines[0].strip()
+                    # 問題番号のみ、または問題番号+空白のみの場合
+                    if first_line == question_number.strip() or first_line.startswith(question_number.strip()) and len(first_line) <= len(question_number.strip()) + 2:
+                        if len(wrapped_lines) > 1:
+                            # 次の行と結合（問題番号の後に空白を追加）
+                            wrapped_lines[0] = question_number + wrapped_lines[1].lstrip()
+                            wrapped_lines.pop(1)
+                    # 問題番号のプレースホルダーが残っている場合も処理
+                    elif question_number_placeholder in wrapped_lines[0]:
+                        if len(wrapped_lines) > 1:
+                            # プレースホルダーを問題番号に置き換えて次の行と結合
+                            wrapped_lines[0] = wrapped_lines[0].replace(question_number_placeholder, question_number, 1) + wrapped_lines[1].lstrip()
+                            wrapped_lines.pop(1)
+                
+                # デバッグ: プレースホルダーが残っていないか確認
+                for line in wrapped_lines:
+                    if '__LATEX_ENV_' in line or '__MATH_' in line or '__TEXT_' in line:
+                        print(f"Warning: Placeholder found in line: {line}")
+                
+                # 複数行で描画（上端から下に向かって）
+                line_height = 0.12  # 行間の高さ（調整可能、フォントサイズ14ptに合わせて）
+                current_line_idx = 0
+                for idx, line in enumerate(wrapped_lines):
+                    # 連立方程式が複数行に変換されている場合、各行を個別に描画
+                    if '\n' in line:
+                        # 連立方程式の各行を描画
+                        case_lines = line.split('\n')
+                        brace_start_idx = None
+                        equation_lines = []
+                        for case_line in case_lines:
+                            case_line_stripped = case_line.strip()
+                            if case_line_stripped == '__BRACE_START__':
+                                brace_start_idx = len(equation_lines)
+                                # マーカーは描画しない（スキップ）
+                                continue
+                            elif case_line_stripped:  # 空行でない場合のみ
+                                equation_lines.append(case_line)
+                        
+                        # 中かっこを描画（2行にまたがって）
+                        if brace_start_idx is not None and len(equation_lines) >= 2:
+                            # 中かっこの開始位置を計算（最初の式の行から最後の式の行まで）
+                            brace_y_top = 1.0 - (current_line_idx * line_height)
+                            brace_y_bottom = 1.0 - ((current_line_idx + len(equation_lines) - 1) * line_height)
+                            brace_y_center = (brace_y_top + brace_y_bottom) / 2
+                            # 中かっこを大きなフォントサイズで描画（2行にまたがるように）
+                            # フォントサイズは行の高さに合わせて調整（2行分の高さに合わせる）
+                            brace_fontsize = int(14 * len(equation_lines) * 2.0)  # 中かっこのフォントサイズを調整
+                            # 中かっこを描画（Unicode文字として）
+                            ax.text(0.01, brace_y_center, '{', fontsize=brace_fontsize, ha='left', va='center',
+                                    family=NOTOSERIFJP_FONT_NAME, transform=ax.transAxes)
+                            # 式の開始位置を中かっこの右側に調整
+                            equation_x_start = 0.05
+                        elif len(equation_lines) >= 2:
+                            # マーカーがない場合でも、2つ以上の式がある場合は中かっこを描画
+                            brace_y_top = 1.0 - (current_line_idx * line_height)
+                            brace_y_bottom = 1.0 - ((current_line_idx + len(equation_lines) - 1) * line_height)
+                            brace_y_center = (brace_y_top + brace_y_bottom) / 2
+                            brace_fontsize = int(14 * len(equation_lines) * 2.0)
+                            ax.text(0.01, brace_y_center, '{', fontsize=brace_fontsize, ha='left', va='center',
+                                    family=NOTOSERIFJP_FONT_NAME, transform=ax.transAxes)
+                            equation_x_start = 0.05
+                        else:
+                            equation_x_start = 0.01
+                        
+                        # 各式を描画
+                        for eq_line in equation_lines:
+                            y_pos = 1.0 - (current_line_idx * line_height)
+                            # $...$で囲まれた部分のみmathtextとして扱い、それ以外は通常のテキストとして描画
+                            display_line = eq_line
+                            # $...$の部分を一時的に保護
+                            dollar_placeholders = {}
+                            dollar_counter = 0
+                            def replace_dollar_for_escape(match):
+                                nonlocal dollar_counter
+                                placeholder = f"__DOLLAR_ESC_{dollar_counter}__"
+                                dollar_placeholders[placeholder] = match.group(0)
+                                dollar_counter += 1
+                                return placeholder
+                            
+                            # $...$の部分を保護
+                            display_line = re.sub(r'\$[^$]+\$', replace_dollar_for_escape, display_line)
+                            # バックスラッシュをエスケープ（matplotlibで正しく表示されるように）
+                            display_line = display_line.replace('\\', r'\\')
+                            # $...$の部分を元に戻す
+                            for ph, dollar_expr in dollar_placeholders.items():
+                                display_line = display_line.replace(ph, dollar_expr)
+                            
+                            ax.text(equation_x_start, y_pos, display_line, fontsize=14, ha='left', va='top', 
+                                    family=NOTOSERIFJP_FONT_NAME, transform=ax.transAxes)
+                            current_line_idx += 1
+                    else:
+                        # 通常の行を描画
+                        y_pos = 1.0 - (current_line_idx * line_height)
+                        # $...$で囲まれた部分のみmathtextとして扱い、それ以外は通常のテキストとして描画
+                        display_line = line
+                        # $...$の部分を一時的に保護
+                        dollar_placeholders = {}
+                        dollar_counter = 0
+                        def replace_dollar_for_escape(match):
+                            nonlocal dollar_counter
+                            placeholder = f"__DOLLAR_ESC_{dollar_counter}__"
+                            dollar_placeholders[placeholder] = match.group(0)
+                            dollar_counter += 1
+                            return placeholder
+                        
+                        # $...$の部分を保護
+                        display_line = re.sub(r'\$[^$]+\$', replace_dollar_for_escape, display_line)
+                        # バックスラッシュをエスケープ（matplotlibで正しく表示されるように）
+                        display_line = display_line.replace('\\', r'\\')
+                        # $...$の部分を元に戻す
+                        for ph, dollar_expr in dollar_placeholders.items():
+                            display_line = display_line.replace(ph, dollar_expr)
+                        
+                        ax.text(0.01, y_pos, display_line, fontsize=14, ha='left', va='top', 
+                                family=NOTOSERIFJP_FONT_NAME, transform=ax.transAxes)
+                        current_line_idx += 1
+
+                # 余白を最小限にして上端を揃えやすくする
+                plt.subplots_adjust(left=0.01, right=0.99, top=0.99, bottom=0.01)
+                plt.savefig(image_buffer, dpi=300, format='png', transparent=True)
+                plt.close(fig)
+
+                image_buffer.seek(0)
+                img = ImageReader(image_buffer)
+
+                # --- 3. 配置座標の計算 (px指定ベース) ---
+                col = k % 2
+                row = k // 2
+                
+                # 行の基準高さ (1問目102pxから140px間隔)
+                current_y_from_top = 112 + (row * 140)
+                base_y = A4_HEIGHT - current_y_from_top
+                
+                # 列の開始位置 (1列目32px, 2列目は300pxほど右へ)
+                base_x = 32 + (col * 280)
+
+                # --- 4. 描画実行 ---
+                
+                # あいことばの描画
+                label_text = aikotoba[q_num_ai.index(i)] if i in q_num_ai else hiragana[rd.randint(0,len(hiragana)-1)]
+                p.setFont('NotoSansJP-Bold', 12)
+                p.setFillColor(aikotoba_color)
+                p.drawString(base_x, base_y, label_text)
+
+                # 問題画像の描画 (あいことばの右 8px)
+                label_width = p.stringWidth(label_text, 'NotoSansJP-Bold', 12)
+                question_x = base_x + label_width + 8
+                
+                # 画像の高さ調整: あいことばの上端と問題文の上端を揃える
+                # ReportLabのdrawStringはベースラインで描画するため、文字の上端を計算
+                # NotoSansJP-Bold 12ptの場合、上昇分（ascent）は約9pt
+                font_size = 12
+                font_ascent = 9  # フォントの上昇分（ascent）
+                img_w, img_h = 220, 50 # 表示サイズ
+                
+                # あいことばの上端 = base_y + font_ascent
+                # 画像の上端をあいことばの上端に合わせる
+                # drawImageのy座標は画像の左下なので、上端を合わせるには img_h を引く
+                question_y = base_y + font_ascent - img_h
+                p.drawImage(img, x=question_x, y=question_y, width=img_w, height=img_h, mask='auto')
+
+                k += 1
+
+
+            p.showPage()
+            p.setFont('NotoSansJP-Bold', font_size)
+            p.drawString(10, 800, '次の答えになる問題の文字を並べてできる言葉は？')
+                
+            k = 0
+            for i in range(len(aikotoba)):
+                if i%20 == 0 and i != 0:
+                    p.showPage()
+                    p.setFont('NotoSansJP-Bold', font_size)
+                    p.drawString(10, 800, '次の答えになる問題の文字を並べてできる言葉は？')
+                    k = 0
+
+
+                image_buffer = io.BytesIO()
+
+                fig, ax = plt.subplots(figsize=(4, 0.5)) # グラフのサイズを設定
+                ax.axis("off")
+
+                # f文字列を使わず、文字列結合で処理することでLaTeXコマンドのエスケープを保持
+                answer_text_with_colon = answers[q_num_ai[i]] + " :"
+                ax.text(0.1, 0, answer_text_with_colon, fontsize=10, ha='center', va='center')
+                #ax.text(0.5, 0.5, questions[i], fontsize=10, ha='center', va='center')
+                
+
+                # --- レイアウトの調整と表示 ---
+                plt.tight_layout() # レイアウトを自動調整
+
+                plt.savefig(image_buffer, dpi=300, format='png')
+                plt.close(fig)
+
+                image_buffer.seek(0)
+                img = ImageReader(image_buffer)
+
+                p.drawImage(img, x=10, y=750-37.5*k, width=300, height=37.5)
+
+                k += 1
+
+
+            p.showPage()
+            p.setFont('NotoSansJP-Bold', font_size)
+            p.drawString(10, 800, '答え')
+
+            k = 0
+            for i in range(len(answers)):
+                if i%20 == 0 and i != 0:
+                    p.showPage()
+                    p.setFont('NotoSansJP-Bold', font_size)
+                    p.drawString(10, 800, '答え')
+                    k = 0
+
+                image_buffer = io.BytesIO()
+
+                fig, ax = plt.subplots(figsize=(4, 1)) # グラフのサイズを設定
+                ax.axis("off")
+
+                # f文字列を使わず、文字列結合で処理することでLaTeXコマンドのエスケープを保持
+                answer_text = f"({i+1}) " + answers[i]
+                ax.text(0.1, 0, jap_tex(answer_text), fontsize=10, ha='center', va='center')
+                #ax.text(0.5, 0.5, questions[i], fontsize=10, ha='center', va='center')
+                
+
+                # --- レイアウトの調整と表示 ---
+                plt.tight_layout() # レイアウトを自動調整
+
+                plt.savefig(image_buffer, dpi=300, format='png')
+                plt.close(fig)
+
+                image_buffer.seek(0)
+                img = ImageReader(image_buffer)
+
+                p.drawImage(img, x=10+300*(k%2), y=750-75*(k//2), width=300, height=75)
+
+                k += 1
+            
+                
+
+            # Close the PDF object cleanly, and we're done.
+            p.showPage()
+            p.save()
+
+            # FileResponse sets the Content-Disposition header so that browsers
+            # present the option to save the file.
+            buffer.seek(0)
+
+
+            return FileResponse(buffer, as_attachment=True, filename="計算問題.pdf")
+
+        except ValueError as e:
+            import traceback
+            error_detail = traceback.format_exc()
+            print(f"ValueError in aiprint: {error_detail}")
+            return JsonResponse({
+                'error': 'Invalid parameter',
+                'detail': str(e)
+            }, status=400)
+        except Exception as e:
+            # 予期しないエラーが発生した場合、詳細なエラー情報を返す
+            import traceback
+            error_detail = traceback.format_exc()
+            print(f"Error in aiprint: {error_detail}")  # コンソールに出力
+            return JsonResponse({
+                'error': 'Internal server error',
+                'detail': str(e),
+                'type': type(e).__name__
+            }, status=500)
+    else:
+        return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+
+
+
+
+        from django.shortcuts import render
+from django.http import JsonResponse, HttpResponseBadRequest, FileResponse
+from rest_framework import viewsets
+from .models import Question, School, Grade, Unit
+from .serializers import QuestionSerializer, SchoolSerializer, GradeSerializer, UnitSerializer
+
+# Create your views here.
+class SchoolViewSet(viewsets.ModelViewSet):
+    queryset = School.objects.all()
+    serializer_class = SchoolSerializer
+
+class GradeViewSet(viewsets.ModelViewSet):
+    queryset = Grade.objects.all()
+    serializer_class = GradeSerializer
+
+class UnitViewSet(viewsets.ModelViewSet):
+    queryset = Unit.objects.all()
+    serializer_class = UnitSerializer
+    filterset_fields = ['school']
+
+class QuestionViewSet(viewsets.ModelViewSet):
+    queryset = Question.objects.all()
+    serializer_class = QuestionSerializer
+    filterset_fields = ['school', 'grade', 'units']
+
+# 必要になったときにインポートする（遅延インポート）
+# これにより、Djangoの起動時にエラーが発生することを防ぐ
+IMPORTS_AVAILABLE = False
+IMPORT_ERROR = None
+
+import matplotlib
+matplotlib.use('Agg')  # GUI不要のバックエンドを指定
+import matplotlib.pyplot as plt
+from matplotlib import font_manager
+import numpy as np
+import random as rd
+import io
+import os
+import base64
+from PIL import Image
+import json
+import textwrap
+import re
+from django.views.decorators.csrf import csrf_exempt
+import google.generativeai as genai
+IMPORTS_AVAILABLE = True
+from reportlab.pdfgen import canvas
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfbase import pdfmetrics
+from reportlab.lib.utils import ImageReader
+from rest_framework.decorators import api_view
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+FONTS_DIR = os.path.join(BASE_DIR, 'fonts')
+IMAGES_DIR = os.path.join(BASE_DIR, 'images')
+#GEN_SHIN_GOTHIC_MEDIUM_TTF = os.path.join(FONTS_DIR, 'ZenKakuGothicNew-Regular.ttf')
+NOTOSANSJP_BOLD_TTF = os.path.join(FONTS_DIR, 'NotoSansJP-SemiBold.ttf')
+NOTOSERIFJP_REGULAR_TTF = os.path.join(FONTS_DIR, 'NotoSerifJP-Regular.ttf')
+AREF_MEDIUM_TTF = os.path.join(FONTS_DIR, 'ArefRuqaaInk-Regular.ttf')
+HANDOUT_TITLE_IMAGE = os.path.join(IMAGES_DIR, 'handout_title.png')
+
+# Matplotlibで日本語フォントを利用できるように登録
+DEFAULT_MPL_FONT = 'DejaVu Sans'
+NOTOSERIFJP_FONT_NAME = 'DejaVu Serif'
+if os.path.exists(NOTOSANSJP_BOLD_TTF):
+    try:
+        font_manager.fontManager.addfont(NOTOSANSJP_BOLD_TTF)
+        DEFAULT_MPL_FONT = font_manager.FontProperties(fname=NOTOSANSJP_BOLD_TTF).get_name()
+    except Exception:
+        DEFAULT_MPL_FONT = 'DejaVu Sans'
+
+# NotoSerifJPを登録
+if os.path.exists(NOTOSERIFJP_REGULAR_TTF):
+    try:
+        font_manager.fontManager.addfont(NOTOSERIFJP_REGULAR_TTF)
+        NOTOSERIFJP_FONT_NAME = font_manager.FontProperties(fname=NOTOSERIFJP_REGULAR_TTF).get_name()
+    except Exception:
+        NOTOSERIFJP_FONT_NAME = 'DejaVu Serif'
+
+# 全体で利用するフォント設定
+plt.rcParams['font.family'] = DEFAULT_MPL_FONT
+plt.rcParams['mathtext.fontset'] = 'cm'
+plt.rcParams['text.usetex'] = False
+
+
+hiragana= 'あいうえおかきくけこがぎぐげごさしすせそざじずぜぞたちつてとだぢづでどなにぬねのはひふへほばびぶべぼぱぴぷぺぽまみむめもやゆよらりるれろわゐゑをん'
+
+
+@api_view(['POST'])
+def aiprint(request):
+    if request.method == 'POST':
+        # インポートが失敗している場合、エラーメッセージを返す
+        if not IMPORTS_AVAILABLE:
+            return JsonResponse({
+                'error': f'Required packages not available: {IMPORT_ERROR}'
+            }, status=500)
+        
+        try:
+            num_of_q = request.query_params.get('num_of_q')
+            title = request.query_params.get('title')
+            
+            # 図形
+            buffer = io.BytesIO()
+            # --- LaTeXを使わず、matplotlibのmathtextで描画 ---
+            plt.rcParams['text.usetex'] = False
+            plt.rcParams['font.family'] = DEFAULT_MPL_FONT
+            plt.rcParams['mathtext.fontset'] = 'cm'
+
+            # Create the PDF object, using the buffer as its "file."
+            p = canvas.Canvas(buffer)
+
+            pdfmetrics.registerFont(TTFont('NotoSansJP-Bold', NOTOSANSJP_BOLD_TTF))
+            pdfmetrics.registerFont(TTFont('Aref', AREF_MEDIUM_TTF))
+            font_size = 14
+            p.setFont('NotoSansJP-Bold', font_size)
+
+
+            genai.configure(api_key=os.getenv("GEMINI_API_KEY"))
+
+            image = request.data.get('image')
+
+            print(image)
+
+            img = Image.open(image)
+            # 画像データをバイトストリームに変換し、Base64エンコード
+            # Gemini APIに渡す形式によっては、リサイズやフォーマット変換が必要な場合もあります
+            buffered = io.BytesIO()
+            img.save(buffered, format="PNG") # PNG形式で保存
+            img_str = base64.b64encode(buffered.getvalue()).decode('utf-8')
+            
+            aikotoba = "ガギグゲゴ"
+
+            # Gemini APIに渡すプロンプトを作成
+            prompt_text = (
+                 "画像の問題について、数値を変えた類題を、各小問ごとに"+str(num_of_q)+"題考えてください。その際、\n"
+                 "問題文（通し番号と日本語の部分を除く）をTeX形式の文字列で（例：'$y=x+1$'のように$をつける）出力し、\n"
+                 "問題の答え（通し番号を除く）をTeX形式の文字列で（例：'$3$'のように$をつける）出力してください。\n"
+                 "ただし、分数は\dfrac{分子}{分母}のようにしてください。\n"
+                 "それぞれの問題の答えは、他のどの問題の答えとも被らないようにしてください。\n"
+                 "結果はJSON形式で、questionという名前で問題文のリストを、answerという名前で答えのリストを、全体でリストが1つずつになるようまとめて作成してください。"
+                 "ただし、・出力に日本語や英語などテキストは含めない・「```json」「```」のような不要な文字は外す、を徹底して出力して下さい。"
+             )
+
+            # Geminiモデルのインスタンス化
+            # 画像を扱う場合は 'gemini-pro-vision' モデルを使用します
+            model = genai.GenerativeModel('gemini-2.5-pro')
+
+            # 画像とテキストを一緒に渡す
+            # Base64エンコードされた画像を直接渡す方法
+            # または、PIL Imageオブジェクトを直接渡すことも可能（APIのバージョンと実装による）
+            image_parts = [
+                 {
+                     "mime_type": image.content_type,
+                     "data": base64.b64decode(img_str) # base64デコードして渡す
+                 }
+            ]
+
+            # Gemini APIへのリクエスト
+            response = model.generate_content([prompt_text, image_parts[0]])
+
+            # 応答のパース
+            # Geminiの応答はtext属性に格納されています
+            print(fr"{response.text}")
+            response_text = response.text
+            cleaned_text = response_text.replace('```json', '').replace('```', '').strip()
+            gemini_data = json.loads(cleaned_text)
+            
+            # ここでresponse_textをJSONとしてパースする処理を追加
+            # 例: json.loads(response_text)
+            # ただし、Geminiの応答が常に綺麗なJSON形式とは限らないため、
+            # エラーハンドリングや正規表現での抽出が必要になる場合があります。            
+            #                 # 'answer' キーを使ってリストを取得
+            questions = gemini_data.get('question') 
+            answers = gemini_data.get('answer')
+            
+
+            def jap_tex(text):
+                #日本語を含む文字列をCJK環境で包む
+                #return fr'\begin{{CJK*}}{{UTF8}}{{ipxm}}{text}\end{{CJK*}}'
+                return text
+
+            q_num_lis = []
+            for i in range(len(questions)):#問題数ぶんの数列
+                q_num_lis.append(i)
+            rd.shuffle(q_num_lis)#シャッフルして前からあいことばの文字数分取り出す
+            q_num_ai = q_num_lis[:len(aikotoba)]#何番目の問題に割り振られたか
+
+            k = 0 #そのページで何番目か
+            # --- 設定値（定数化して調整しやすくします） ---
+
+            from reportlab.lib.colors import HexColor
+            A4_HEIGHT = 842
+            aikotoba_color = HexColor('#4D74B2')
+
+
+            for i in range(len(questions)):
+                # --- 1. ページヘッダーの描画 (10問ごとの改ページ処理) ---
+                if i % 10 == 0:
+                    if i != 0:
+                        p.showPage()
+                    
+                    # ヘッダー画像 (上から24px, 左から24px, 548x65)
+                    if os.path.exists(HANDOUT_TITLE_IMAGE):
+                        p.drawImage(HANDOUT_TITLE_IMAGE, 16, A4_HEIGHT - 24 - 65, width=548, height=65, mask='auto')
+
+                    # タイトル (上から61px, 左から45px, 16px) ※画像より後に描画
+                    p.setFont('NotoSansJP-Bold', 16)
+                    p.setFillColor('black')
+                    p.drawString(45, A4_HEIGHT - 61, title)
+                    
+                    k = 0 # ページ内位置をリセット
+
+                # --- 2. 問題文画像の生成 (Matplotlibを使用) ---
+                image_buffer = io.BytesIO()
+                # figsizeは表示サイズに合わせて調整 (4:1程度が扱いやすいです)
+                fig, ax = plt.subplots(figsize=(4, 1)) 
+                ax.axis("off")
+
+                bg_color = '#A500A5'
+                fig.patch.set_facecolor(bg_color) # 図全体の背景
+                ax.set_facecolor(bg_color)
+                
+                # mathtextの設定を確実に適用（NotoSerifJPを使用）
+                plt.rcParams['text.usetex'] = False
+                plt.rcParams['font.family'] = NOTOSERIFJP_FONT_NAME
+                plt.rcParams['mathtext.fontset'] = 'cm'
+
+                # 数式を含むテキストの処理
+                question_text_content = f"({i+1}) " + questions[i]
+                jap_question_text = jap_tex(question_text_content)
+                
+                # テキストを改行する（TeXの数式を壊さないように注意）
+                # 幅を指定して改行（figsizeが4インチ、余白を考慮して約3.5インチ分の幅を使用）
+                # フォントサイズ14ptの場合、約50-60文字程度が1行に入る
+                max_width = 50  # 1行の最大文字数（調整可能）
+                
+                # テキストを改行（$...$の数式は壊さないように処理）
+                # まず、数式部分を一時的に置き換えて保護
+                math_placeholders = {}
+                protected_text = jap_question_text
+                math_counter = 0
+                
+                # $...$の数式を一時的に置き換え
+                def replace_math(match):
+                    nonlocal math_counter
+                    placeholder = f"__MATH_{math_counter}__"
+                    math_placeholders[placeholder] = match.group(0)
+                    math_counter += 1
+                    return placeholder
+                
+                protected_text = re.sub(r'\$[^$]+\$', replace_math, protected_text)
+                
+                # textwrapで改行（数式部分は保護されている）
+                wrapped_text = textwrap.fill(protected_text, width=max_width, break_long_words=False)
+                wrapped_lines = wrapped_text.split('\n')
+                
+                # 数式のプレースホルダーを元に戻す
+                for i, line in enumerate(wrapped_lines):
+                    for placeholder, math_expr in math_placeholders.items():
+                        line = line.replace(placeholder, math_expr)
+                    wrapped_lines[i] = line
+                
+                # 複数行で描画（上端から下に向かって）
+                line_height = 0.12  # 行間の高さ（調整可能、フォントサイズ14ptに合わせて）
+                for idx, line in enumerate(wrapped_lines):
+                    y_pos = 1.0 - (idx * line_height)
+                    ax.text(0.01, y_pos, line, fontsize=14, ha='left', va='top', 
+                            family=NOTOSERIFJP_FONT_NAME, transform=ax.transAxes)
+
+                # 余白を最小限にして上端を揃えやすくする
+                plt.subplots_adjust(left=0.01, right=0.99, top=0.99, bottom=0.01)
+                plt.savefig(image_buffer, dpi=300, format='png', transparent=True)
+                plt.close(fig)
+
+                image_buffer.seek(0)
+                img = ImageReader(image_buffer)
+
+                # --- 3. 配置座標の計算 (px指定ベース) ---
+                col = k % 2
+                row = k // 2
+                
+                # 行の基準高さ (1問目102pxから140px間隔)
+                current_y_from_top = 112 + (row * 140)
+                base_y = A4_HEIGHT - current_y_from_top
+                
+                # 列の開始位置 (1列目32px, 2列目は300pxほど右へ)
+                base_x = 32 + (col * 280)
+
+                # --- 4. 描画実行 ---
+                
+                # あいことばの描画
+                label_text = aikotoba[q_num_ai.index(i)] if i in q_num_ai else hiragana[rd.randint(0,len(hiragana)-1)]
+                p.setFont('NotoSansJP-Bold', 12)
+                p.setFillColor(aikotoba_color)
+                p.drawString(base_x, base_y, label_text)
+
+                # 問題画像の描画 (あいことばの右 8px)
+                label_width = p.stringWidth(label_text, 'NotoSansJP-Bold', 12)
+                question_x = base_x + label_width + 8
+                
+                # 画像の高さ調整: あいことばの上端と問題文の上端を揃える
+                # ReportLabのdrawStringはベースラインで描画するため、文字の上端を計算
+                # NotoSansJP-Bold 12ptの場合、上昇分（ascent）は約9pt
+                font_size = 12
+                font_ascent = 9  # フォントの上昇分（ascent）
+                img_w, img_h = 220, 50 # 表示サイズ
+                
+                # あいことばの上端 = base_y + font_ascent
+                # 画像の上端をあいことばの上端に合わせる
+                # drawImageのy座標は画像の左下なので、上端を合わせるには img_h を引く
+                question_y = base_y + font_ascent - img_h
+                p.drawImage(img, x=question_x, y=question_y, width=img_w, height=img_h, mask='auto')
+
+                k += 1
+
+
+            p.showPage()
+            p.setFont('NotoSansJP-Bold', font_size)
+            p.drawString(10, 800, '次の答えになる問題の文字を並べてできる言葉は？')
+                
+            k = 0
+            for i in range(len(aikotoba)):
+                if i%20 == 0 and i != 0:
+                    p.showPage()
+                    p.setFont('NotoSansJP-Bold', font_size)
+                    p.drawString(10, 800, '次の答えになる問題の文字を並べてできる言葉は？')
+                    k = 0
+
+
+                image_buffer = io.BytesIO()
+
+                fig, ax = plt.subplots(figsize=(4, 0.5)) # グラフのサイズを設定
+                ax.axis("off")
+
+                # f文字列を使わず、文字列結合で処理することでLaTeXコマンドのエスケープを保持
+                answer_text_with_colon = answers[q_num_ai[i]] + " :"
+                ax.text(0.1, 0, answer_text_with_colon, fontsize=10, ha='center', va='center')
+                #ax.text(0.5, 0.5, questions[i], fontsize=10, ha='center', va='center')
+                
+
+                # --- レイアウトの調整と表示 ---
+                plt.tight_layout() # レイアウトを自動調整
+
+                plt.savefig(image_buffer, dpi=300, format='png')
+                plt.close(fig)
+
+                image_buffer.seek(0)
+                img = ImageReader(image_buffer)
+
+                p.drawImage(img, x=10, y=750-37.5*k, width=300, height=37.5)
+
+                k += 1
+
+
+            p.showPage()
+            p.setFont('NotoSansJP-Bold', font_size)
+            p.drawString(10, 800, '答え')
+
+            k = 0
+            for i in range(len(answers)):
+                if i%20 == 0 and i != 0:
+                    p.showPage()
+                    p.setFont('NotoSansJP-Bold', font_size)
+                    p.drawString(10, 800, '答え')
+                    k = 0
+
+                image_buffer = io.BytesIO()
+
+                fig, ax = plt.subplots(figsize=(4, 1)) # グラフのサイズを設定
+                ax.axis("off")
+
+                # f文字列を使わず、文字列結合で処理することでLaTeXコマンドのエスケープを保持
+                answer_text = f"({i+1}) " + answers[i]
+                ax.text(0.1, 0, jap_tex(answer_text), fontsize=10, ha='center', va='center')
+                #ax.text(0.5, 0.5, questions[i], fontsize=10, ha='center', va='center')
+                
+
+                # --- レイアウトの調整と表示 ---
+                plt.tight_layout() # レイアウトを自動調整
+
+                plt.savefig(image_buffer, dpi=300, format='png')
+                plt.close(fig)
+
+                image_buffer.seek(0)
+                img = ImageReader(image_buffer)
+
+                p.drawImage(img, x=10+300*(k%2), y=750-75*(k//2), width=300, height=75)
+
+                k += 1
+            
+                
+
+            # Close the PDF object cleanly, and we're done.
+            p.showPage()
+            p.save()
+
+            # FileResponse sets the Content-Disposition header so that browsers
+            # present the option to save the file.
+            buffer.seek(0)
+
+
+            return FileResponse(buffer, as_attachment=True, filename="計算問題.pdf")
+
+        except ValueError as e:
+            return JsonResponse({
+                'error': 'Invalid num_of_q parameter',
+                'detail': str(e)
+            }, status=400)
+        except Exception as e:
+            # 予期しないエラーが発生した場合、詳細なエラー情報を返す
+            import traceback
+            error_detail = traceback.format_exc()
+            print(f"Error in aiprint: {error_detail}")  # コンソールに出力
+            return JsonResponse({
+                'error': 'Internal server error',
+                'detail': str(e),
+                'type': type(e).__name__
+            }, status=500)
+    else:
+        return JsonResponse({'error': 'Method not allowed'}, status=405)

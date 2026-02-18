@@ -1,0 +1,8 @@
+# 注意: Render.comは_redirectsファイルをサポートしていません
+# 代わりに、Renderダッシュボードでリダイレクト/リライトルールを設定してください
+# 
+# Static Site → Redirects/Rewrites タブで以下を設定:
+# 1. APIリダイレクト: /api/* → https://basicdrillmaker-backend.onrender.com/api/*
+# 2. SPAリライト: /* → /index.html (Action: Rewrite)
+#
+# このファイルは参考用です（実際には使用されません）
